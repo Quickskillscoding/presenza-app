@@ -1,0 +1,36 @@
+# Publishes an APK built by Expo as a GitHub release.
+# Expo holds the signing key, so the APK is built there and only copied here.
+# Push an annotated version tag whose message has these two lines:
+#   apk: https://expo.dev/artifacts/...
+#   sha256: <checksum of the APK>
+name: Release APK
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and check the APK
+        run: |
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          message=$(git tag -l --format='%(contents)' "$TAG")
+          url=$(sed -n 's/^apk: //p' <<< "$message")
+          sum=$(sed -n 's/^sha256: //p' <<< "$message")
+          [[ "$url" == https://expo.dev/artifacts/* && -n "$sum" ]]
+          curl -fL --retry 3 -o "presenza.apk" "$url"
+          echo "$sum  presenza.apk" | sha256sum -c -
+      - name: Publish the release
+        run: |
+          gh release create "$TAG" "presenza.apk" --verify-tag --title "Presenza $TAG" \
+            --notes "Download presenza.apk below and open it on your Android phone."
